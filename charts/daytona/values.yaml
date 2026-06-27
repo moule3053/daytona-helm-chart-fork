@@ -511,7 +511,9 @@ services:
       # Configuration
       API_PORT: "3000"
       ENVIRONMENT: "production"
-      CONTAINER_RUNTIME: ""
+      # Docker containerd shim runtime used for Daytona sandboxes.
+      # Kata is installed on runner nodes by kata-deploy and exposed to Docker by runtime type.
+      CONTAINER_RUNTIME: "io.containerd.kata-qemu.v2"
       LOG_FILE_PATH: "/home/daytona/runner/runner.log"
       LOG_LEVEL: "info"
       SSH_GATEWAY_ENABLE: "true"
@@ -560,6 +562,7 @@ services:
       targetHost: "registry.external.com"
       targetPort: 443
     # Docker installer sidecar configuration (optional)
+    # Kata itself must already be installed on the runner node pool.
     dockerInstaller:
       enabled: true
       image: "ubuntu:22.04"

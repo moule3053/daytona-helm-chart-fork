@@ -107,7 +107,7 @@ spec:
           command: ["/bin/sh", "-c"]
           args:
             - |
-              echo "Starting Docker and Sysbox installation on host node..."
+              echo "Starting Docker setup on host node..."
               echo "XFS Storage Size: ${XFS_STORAGE_SIZE}"
               echo "Airgapped Mode: ${AIRGAPPED_MODE}"
               
@@ -135,7 +135,7 @@ spec:
                 cat /etc/hosts | grep -E "registry|minio" || true
               '
               
-              # Enter the host namespace and install Docker + Sysbox
+              # Enter the host namespace and install Docker
               nsenter -t 1 -m -u -n -i sh <<'EOF'
               
               # Set XFS storage size in host namespace (value injected at pod creation)
@@ -199,41 +199,6 @@ spec:
                 return 0
               }
               
-              # Function to install Sysbox from offline packages
-              install_sysbox() {
-                if command -v sysbox >/dev/null 2>&1 || [ -f /usr/bin/sysbox-runc ]; then
-                  echo "Sysbox is already installed"
-                  return 0
-                fi
-                
-                echo "Installing Sysbox from offline packages..."
-                
-                if [ ! -d "$PACKAGES_DIR/sysbox" ]; then
-                  echo "ERROR: Sysbox packages directory not found at $PACKAGES_DIR/sysbox"
-                  return 1
-                fi
-                
-                # Determine architecture
-                ARCH=$(uname -m)
-                if [ "$ARCH" != "x86_64" ] && [ "$ARCH" != "amd64" ]; then
-                  echo "Sysbox only supports x86_64 architecture"
-                  return 1
-                fi
-                
-                # Stop Docker before installing Sysbox
-                echo "Stopping Docker for Sysbox installation..."
-                systemctl stop docker 2>/dev/null || true
-                
-                # Install Sysbox package
-                echo "Installing Sysbox package..."
-                dpkg -i $PACKAGES_DIR/sysbox/sysbox-ce_*.deb || {
-                  echo "Sysbox install had issues, running dpkg configure..."
-                  dpkg --configure -a
-                }
-                
-                echo "Sysbox installation completed"
-                return 0
-              }
               {{- else }}
               # Function to install Docker and XFS tools (online mode)
               install_docker() {
@@ -286,86 +251,6 @@ spec:
                 return 0
               }
               
-              # Function to install Sysbox (online mode)
-              install_sysbox() {
-                if command -v sysbox >/dev/null 2>&1 || [ -f /usr/bin/sysbox-runc ]; then
-                  echo "Sysbox is already installed"
-                  return 0
-                fi
-                
-                echo "Installing Sysbox from GitHub releases..."
-                
-                if command -v apt-get >/dev/null 2>&1; then
-                  # Debian/Ubuntu based - install from GitHub
-                  . /etc/os-release
-                  
-                  # Determine architecture
-                  ARCH=$(uname -m)
-                  if [ "$ARCH" != "x86_64" ] && [ "$ARCH" != "amd64" ]; then
-                    echo "Sysbox only supports x86_64 architecture"
-                    return 1
-                  fi
-                  
-                  # Download latest Sysbox release
-                  SYSBOX_VERSION="v0.6.4"
-                  echo "Downloading Sysbox ${SYSBOX_VERSION}..."
-                  
-                  cd /tmp
-                  
-                  # Download the deb package
-                  if curl -fsSLO "https://github.com/nestybox/sysbox/releases/download/${SYSBOX_VERSION}/sysbox-ce_0.6.4-0.linux_amd64.deb"; then
-                    echo "Downloaded Sysbox package successfully"
-                  else
-                    echo "Failed to download Sysbox, trying alternative download..."
-                    # Try without SSL verification as fallback
-                    curl -kLO "https://github.com/nestybox/sysbox/releases/download/${SYSBOX_VERSION}/sysbox-ce_0.6.4-0.linux_amd64.deb" || {
-                      echo "Failed to download Sysbox"
-                      return 1
-                    }
-                  fi
-                  
-                  # Stop Docker before installing Sysbox
-                  echo "Stopping Docker for Sysbox installation..."
-                  systemctl stop docker 2>/dev/null || true
-                  
-                  # Install dependencies
-                  apt-get update
-                  apt-get install -y jq fuse rsync rclone
-                  
-                  # Install Sysbox
-                  echo "Installing Sysbox package..."
-                  dpkg -i sysbox-ce_0.6.4-0.linux_amd64.deb || {
-                    echo "Installing Sysbox dependencies..."
-                    apt-get install -f -y
-                    dpkg -i sysbox-ce_0.6.4-0.linux_amd64.deb
-                  }
-                  
-                  # Cleanup
-                  rm -f sysbox-ce_0.6.4-0.linux_amd64.deb
-                  
-                elif command -v yum >/dev/null 2>&1; then
-                  # RHEL/CentOS based - install from GitHub
-                  SYSBOX_VERSION="v0.6.4"
-                  echo "Downloading Sysbox ${SYSBOX_VERSION} for RPM..."
-                  
-                  cd /tmp
-                  curl -fsSLO "https://github.com/nestybox/sysbox/releases/download/${SYSBOX_VERSION}/sysbox-ce-0.6.4-0.linux_amd64-rpm.tar.gz"
-                  
-                  tar -xzf sysbox-ce-0.6.4-0.linux_amd64-rpm.tar.gz
-                  
-                  # Stop Docker before installing Sysbox
-                  systemctl stop docker 2>/dev/null || true
-                  
-                  # Install Sysbox
-                  yum install -y ./sysbox-ce/*.rpm
-                  
-                  # Cleanup
-                  rm -rf sysbox-ce-0.6.4-0.linux_amd64-rpm.tar.gz sysbox-ce/
-                fi
-                
-                echo "Sysbox installation completed"
-                return 0
-              }
               {{- end }}
               
               # Function to setup XFS for Docker storage with quota support
@@ -443,9 +328,9 @@ spec:
                 return 0
               }
               
-              # Function to configure Docker to use Sysbox runtime
-              configure_docker_sysbox() {
-                echo "Configuring Docker to use Sysbox runtime..."
+              # Function to configure Docker daemon settings used by the runner.
+              configure_docker() {
+                echo "Configuring Docker daemon settings..."
                 
                 mkdir -p /etc/docker
                 
@@ -455,16 +340,10 @@ spec:
                   cp /etc/docker/daemon.json /etc/docker/daemon.json.bak
                 fi
                 
-                # Write Docker daemon config with Sysbox runtime
-                # Note: Not including storage-driver to avoid conflicts with GKE systemd flags
+                # Note: Not including storage-driver to avoid conflicts with GKE systemd flags.
+                # Kata is selected per sandbox through CONTAINER_RUNTIME and Docker's containerd shim support.
                 cat > /etc/docker/daemon.json << 'DOCKERCONFIG'
               {
-                "runtimes": {
-                  "sysbox-runc": {
-                    "path": "/usr/bin/sysbox-runc"
-                  }
-                },
-                "default-runtime": "sysbox-runc",
                 {{- if .Values.services.runner.dockerInstaller.dns }}
                 "dns": {{ .Values.services.runner.dockerInstaller.dns | toJson }},
                 {{- end }}
@@ -484,26 +363,18 @@ spec:
               setup_xfs_storage
               
               {{- if .Values.services.runner.dockerInstaller.airgapped.enabled }}
-              # Install dependencies first (required for sysbox and docker) - airgapped mode
+              # Install dependencies first - airgapped mode
               install_dependencies
               {{- end }}
-              
-              # Install Sysbox (before Docker, as Docker config depends on sysbox)
-              install_sysbox
-              
+
               # Install Docker
               install_docker
               
-              # Configure Docker to use Sysbox
-              configure_docker_sysbox
-              
-              # Start Sysbox services
-              echo "Starting Sysbox services..."
-              systemctl enable sysbox 2>/dev/null || true
-              systemctl start sysbox 2>/dev/null || true
+              # Configure Docker daemon settings
+              configure_docker
               
               # Start Docker
-              echo "Starting Docker with Sysbox runtime..."
+              echo "Starting Docker..."
               systemctl restart docker
               
               # Verify installation
@@ -513,23 +384,14 @@ spec:
               echo ""
               echo "Docker runtime:"
               docker info | grep -i runtime || echo "Runtime info not available"
-              echo ""
-              echo "Sysbox status:"
-              systemctl status sysbox --no-pager -l || echo "Sysbox service status not available"
               
               EOF
               
-              echo "Docker and Sysbox installer initialized. Monitoring services..."
+              echo "Docker installer initialized. Monitoring service..."
               
-              # Monitor and ensure Docker and Sysbox stay running
+              # Monitor and ensure Docker stays running
               while true; do
                 nsenter -t 1 -m -u -n -i sh -c '
-                  # Check Sysbox
-                  if ! systemctl is-active --quiet sysbox 2>/dev/null; then
-                    echo "Sysbox service is down, restarting..."
-                    systemctl start sysbox 2>/dev/null || echo "Failed to start Sysbox"
-                  fi
-                  
                   # Check Docker
                   if ! systemctl is-active --quiet docker; then
                     echo "Docker service is down, restarting..."
@@ -620,7 +482,7 @@ spec:
             {{- include "daytona.tplvalues.render" (dict "value" .Values.services.runner.extraEnv "context" $) | nindent 12 }}
             {{- end }}
           volumeMounts:
-            {{- if eq (.Values.services.runner.env.CONTAINER_RUNTIME | default "docker") "docker" }}
+            {{- if ne (.Values.services.runner.env.CONTAINER_RUNTIME | default "docker") "containerd" }}
             - name: docker-socket
               mountPath: /var/run/
             {{- else }}
