@@ -10,7 +10,7 @@ global:
   namespace: "" # If not set, will default to Release.Namespace
 
 # Base domain Daytona
-baseDomain: "daytona.example.com"
+baseDomain: "daytona.aimodelscompass.com"
 
 # Service-specific configurations
 services:
@@ -56,13 +56,13 @@ services:
       # NOTE: 'key' and 'certificate' are expected in PEM format
       # NOTE: 'name' should match the secretName used in ingress TLS configuration
       # NOTE: The certificate MUST include both the base domain and its wildcard (*.baseDomain) in the Subject Alternative Names (SAN)
-      #       since both API and Proxy ingresses use the same TLS secret covering: daytona.example.com and *.daytona.example.com
+      #       since both API and Proxy ingresses use the same TLS secret covering: daytona.aimodelscompass.com and *.daytona.aimodelscompass.com
       # If it is not set and you're using cert-manager, this is unneeded, as it will create a secret for you with valid certificates
       # If it is not set and you're NOT using cert-manager either, set selfSigned: true to generate self-signed certificates (includes wildcard)
       # It is also possible to create and manage the certificates outside of this helm chart
       # e.g:
       # secrets:
-      #   - name: daytona.example.com-tls
+      #   - name: daytona.aimodelscompass.com-tls
       #     key: |-
       #       -----BEGIN RSA PRIVATE KEY-----
       #       ...
@@ -245,8 +245,8 @@ services:
     # Ingress configuration
     # NOTE: Proxy ingress uses wildcard host (*.baseDomain) to support
     # unique subdomains per sandbox. Each sandbox requires its own subdomain,
-    # so the wildcard pattern is hardcoded in the template (e.g., *.daytona.example.com).
-    # Base domain (daytona.example.com) routes to API, all subdomains route to Proxy.
+    # so the wildcard pattern is hardcoded in the template (e.g., *.daytona.aimodelscompass.com).
+    # Base domain (daytona.aimodelscompass.com) routes to API, all subdomains route to Proxy.
     # Both ingresses use the same TLS secret that covers base domain + wildcard.
     ingress:
       enabled: true
@@ -281,13 +281,13 @@ services:
       # NOTE: 'key' and 'certificate' are expected in PEM format
       # NOTE: 'name' should match the secretName used in ingress TLS configuration
       # NOTE: The certificate MUST include both the base domain and its wildcard (*.baseDomain) in the Subject Alternative Names (SAN)
-      #       since both API and Proxy ingresses use the same TLS secret covering: daytona.example.com and *.daytona.example.com
+      #       since both API and Proxy ingresses use the same TLS secret covering: daytona.aimodelscompass.com and *.daytona.aimodelscompass.com
       # If it is not set and you're using cert-manager, this is unneeded, as it will create a secret for you with valid certificates
       # If it is not set and you're NOT using cert-manager either, set selfSigned: true to generate self-signed certificates (includes wildcard)
       # It is also possible to create and manage the certificates outside of this helm chart
       # e.g:
       # secrets:
-      #   - name: daytona.example.com-tls
+      #   - name: daytona.aimodelscompass.com-tls
       #     key: |-
       #       -----BEGIN RSA PRIVATE KEY-----
       #       ...
@@ -690,7 +690,7 @@ dex:
     # It is also possible to create and manage the certificates outside of this helm chart
     # e.g:
     # secrets:
-    #   - name: dex.daytona.example.com-tls
+    #   - name: dex.daytona.aimodelscompass.com-tls
     #     key: |-
     #       -----BEGIN RSA PRIVATE KEY-----
     #       ...
@@ -788,18 +788,18 @@ harbor:
       enabled: true
       certSource: secret
       secret:
-        secretName: "daytona.example.com-tls"
+        secretName: "daytona.aimodelscompass.com-tls"
     ingress:
       className: nginx
       annotations:
         nginx.ingress.kubernetes.io/ssl-redirect: "true"
         nginx.ingress.kubernetes.io/proxy-body-size: "0"
       hosts:
-        core: "harbor.daytona.example.com"
+        core: "harbor.daytona.aimodelscompass.com"
   existingSecretAdminPassword: ""
   existingSecretAdminPasswordKey: HARBOR_ADMIN_PASSWORD
   harborAdminPassword: "Harbor12345"
-  externalURL: "https://harbor.daytona.example.com"
+  externalURL: "https://harbor.daytona.aimodelscompass.com"
   updateStrategy:
     type: Recreate
   # The persistence is enabled by default and a default StorageClass

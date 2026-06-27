@@ -110,7 +110,7 @@ The following table lists the configurable parameters and their default values.
 | `global.imagePullSecrets` | Global image pull secrets | `[]` |
 | `global.storageClass` | Global storage class | `""` |
 | `global.namespace` | Global namespace for all resources | `""` (uses Release.Namespace) |
-| `baseDomain` | Base domain for Daytona services | `"daytona.example.com"` |
+| `baseDomain` | Base domain for Daytona services | `"daytona.aimodelscompass.com"` |
 
 ### API Service Configuration
 
@@ -388,16 +388,16 @@ Used when `redis.enabled=false`:
 | Parameter | Description | Default |
 |-----------|-------------|---------|
 | `harbor.enabled` | Enable Harbor subchart | `true` |
-| `harbor.externalURL` | Harbor external URL | `"https://harbor.daytona.example.com"` |
+| `harbor.externalURL` | Harbor external URL | `"https://harbor.daytona.aimodelscompass.com"` |
 | `harbor.harborAdminPassword` | Harbor admin password | `"Harbor12345"` |
 | `harbor.existingSecretAdminPassword` | Existing secret for Harbor admin password | `""` |
 | `harbor.existingSecretAdminPasswordKey` | Key in existing secret for Harbor admin password | `"HARBOR_ADMIN_PASSWORD"` |
 | `harbor.expose.type` | Harbor expose type | `"ingress"` |
 | `harbor.expose.ingress.className` | Harbor ingress class | `"nginx"` |
-| `harbor.expose.ingress.hosts.core` | Harbor ingress hostname | `"harbor.daytona.example.com"` |
+| `harbor.expose.ingress.hosts.core` | Harbor ingress hostname | `"harbor.daytona.aimodelscompass.com"` |
 | `harbor.expose.tls.enabled` | Enable Harbor TLS | `true` |
 | `harbor.expose.tls.certSource` | Harbor TLS certificate source | `"secret"` |
-| `harbor.expose.tls.secret.secretName` | Harbor TLS secret name | `"daytona.example.com-tls"` |
+| `harbor.expose.tls.secret.secretName` | Harbor TLS secret name | `"daytona.aimodelscompass.com-tls"` |
 | `harbor.persistence.enabled` | Enable Harbor persistence | `true` |
 | `harbor.persistence.persistentVolumeClaim.registry.size` | Harbor registry storage size | `5Gi` |
 | `harbor.trivy.enabled` | Enable Trivy vulnerability scanner | `false` |
@@ -540,8 +540,8 @@ The API service is the central control plane of Daytona, providing a REST API fo
 - Provides endpoints consumed by **Proxy** and **SSH Gateway** for sandbox routing
 
 **Endpoints:**
-- Dashboard UI: `https://daytona.example.com/dashboard`
-- REST API: `https://daytona.example.com/api` (Swagger documentation available)
+- Dashboard UI: `https://daytona.aimodelscompass.com/dashboard`
+- REST API: `https://daytona.aimodelscompass.com/api` (Swagger documentation available)
 - Internal service: `daytona-api.daytona.svc.local:3000`
 
 ### Proxy Service (`daytona-proxy`)
@@ -549,7 +549,7 @@ The API service is the central control plane of Daytona, providing a REST API fo
 The Proxy service provides secure HTTP/HTTPS access to sandboxes running on Daytona runners.
 
 **Responsibilities:**
-- **Request Routing**: Routes HTTP/HTTPS requests to sandboxes based on subdomain patterns (e.g., `3000-<sandbox-id>.daytona.example.com`)
+- **Request Routing**: Routes HTTP/HTTPS requests to sandboxes based on subdomain patterns (e.g., `3000-<sandbox-id>.daytona.aimodelscompass.com`)
 - **Authentication**: Validates access to sandboxes using auth keys, bearer tokens, or cookies. Redirects unauthenticated users to authentication flow
 - **Runner Discovery**: Resolves sandbox IDs to runner endpoints by querying the API service
 - **Request Forwarding**: Proxies requests to the appropriate runner's sandbox toolbox service
@@ -562,9 +562,9 @@ The Proxy service provides secure HTTP/HTTPS access to sandboxes running on Dayt
 - Handles authentication callbacks and cookie management
 
 **Access Pattern:**
-- Public endpoint: `https://*.daytona.example.com` (wildcard subdomain)
+- Public endpoint: `https://*.daytona.aimodelscompass.com` (wildcard subdomain)
 - Routes to: `daytona-proxy.daytona.svc.local:4000`
-- Example: `https://3000-abc123.daytona.example.com` → routes to port 3000 of sandbox `abc123`
+- Example: `https://3000-abc123.daytona.aimodelscompass.com` → routes to port 3000 of sandbox `abc123`
 
 ### SSH Gateway Service (`daytona-ssh-gateway`)
 
@@ -582,9 +582,9 @@ The SSH Gateway provides secure SSH access to sandboxes, forwarding SSH connecti
 - Maintains persistent SSH tunnels for interactive terminal sessions
 
 **Access Pattern:**
-- Public endpoint: `ssh.daytona.example.com:2222` (TCP protocol)
+- Public endpoint: `ssh.daytona.aimodelscompass.com:2222` (TCP protocol)
 - Routes to: `daytona-ssh-gateway.daytona.svc.local:2222`
-- Usage: `ssh <sandbox-id>@ssh.daytona.example.com -p 2222`
+- Usage: `ssh <sandbox-id>@ssh.daytona.aimodelscompass.com -p 2222`
 
 ### Harbor Registry (`daytona-harbor`)
 
@@ -604,7 +604,7 @@ Harbor is the container registry used for storing sandbox snapshot images and ba
 - Stores image layers in **S3** object storage
 
 **Access Pattern:**
-- Public endpoint: `https://harbor.daytona.example.com`
+- Public endpoint: `https://harbor.daytona.aimodelscompass.com`
 - Internal service: `daytona-harbor-core.daytona.svc.local:80`
 - Used for: Snapshot templates, sandbox backups, image distribution to runners
 

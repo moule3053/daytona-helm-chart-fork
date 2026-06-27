@@ -1,0 +1,57 @@
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-cloudflare
+spec:
+  acme:
+    email: dev@daytona.io
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef:
+      name: letsencrypt-cloudflare-account-key
+    solvers:
+      - dns01:
+          cloudflare:
+            apiTokenSecretRef:
+              name: cloudflare-api-token-secret
+              key: api-token
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: daytona-aimodelscompass-com
+  namespace: daytona
+spec:
+  secretName: daytona.aimodelscompass.com-tls
+  issuerRef:
+    name: letsencrypt-cloudflare
+    kind: ClusterIssuer
+  dnsNames:
+    - daytona.aimodelscompass.com
+    - "*.daytona.aimodelscompass.com"
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: dex-daytona-aimodelscompass-com
+  namespace: daytona
+spec:
+  secretName: dex.daytona.aimodelscompass.com-tls
+  issuerRef:
+    name: letsencrypt-cloudflare
+    kind: ClusterIssuer
+  dnsNames:
+    - dex.daytona.aimodelscompass.com
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: proxy-daytona-aimodelscompass-com
+  namespace: daytona
+spec:
+  secretName: proxy.daytona.aimodelscompass.com-tls
+  issuerRef:
+    name: letsencrypt-cloudflare
+    kind: ClusterIssuer
+  dnsNames:
+    - proxy.daytona.aimodelscompass.com
+    - "*.proxy.daytona.aimodelscompass.com"
