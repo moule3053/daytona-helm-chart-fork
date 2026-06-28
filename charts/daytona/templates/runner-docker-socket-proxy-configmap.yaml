@@ -1,0 +1,186 @@
+{{- if and .Values.services.runner.enabled .Values.services.runner.dockerSocketProxy.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "daytona.fullname" . }}-runner-docker-socket-proxy
+  namespace: {{ include "daytona.namespace" . }}
+  labels:
+    {{- include "daytona.labels" . | nindent 4 }}
+    app.kubernetes.io/component: runner
+data:
+  proxy.py: |
+    import json
+    import os
+    import select
+    import socket
+    import threading
+    import time
+    import urllib.error
+    import urllib.request
+
+    LISTEN_SOCKET = os.environ.get("LISTEN_SOCKET", "/var/run/docker.sock")
+    UPSTREAM_SOCKET = os.environ.get("UPSTREAM_SOCKET", "/host/var/run/docker.sock")
+    STRIP_PRIVILEGED_FOR_KATA = os.environ.get("STRIP_PRIVILEGED_FOR_KATA", "true").lower() == "true"
+    NORMALIZE_CPU_SHARES_FOR_KATA = os.environ.get("NORMALIZE_CPU_SHARES_FOR_KATA", "true").lower() == "true"
+    REFRESH_RUNNER_HEALTHCHECK = os.environ.get("REFRESH_RUNNER_HEALTHCHECK", "true").lower() == "true"
+    HEALTHCHECK_INTERVAL_SECONDS = int(os.environ.get("HEALTHCHECK_INTERVAL_SECONDS", "30"))
+    RUNNER_TOKEN_FILE = os.environ.get("RUNNER_TOKEN_FILE", "/host-token/token.txt")
+    DAYTONA_API_URL = os.environ.get("DAYTONA_API_URL", "http://daytona-api:3000/api").rstrip("/")
+    RUNNER_APP_VERSION = os.environ.get("RUNNER_APP_VERSION", "v0.0.0-dev")
+    RUNNER_API_VERSION = os.environ.get("RUNNER_API_VERSION", "2")
+
+
+    def recv_until(sock, marker):
+      data = b""
+      while marker not in data:
+        chunk = sock.recv(4096)
+        if not chunk:
+          break
+        data += chunk
+      return data
+
+
+    def parse_headers(header_bytes):
+      text = header_bytes.decode("iso-8859-1")
+      lines = text.split("\r\n")
+      request_line = lines[0]
+      headers = []
+      content_length = 0
+      for line in lines[1:]:
+        if not line:
+          continue
+        name, _, value = line.partition(":")
+        headers.append((name, value.lstrip()))
+        if name.lower() == "content-length":
+          content_length = int(value.strip())
+      return request_line, headers, content_length
+
+
+    def is_kata_runtime(runtime):
+      return isinstance(runtime, str) and ("kata" in runtime or runtime.startswith("io.containerd.kata"))
+
+
+    def rewrite_request(request_line, headers, body):
+      method, path, version = request_line.split(" ", 2)
+      if method != "POST" or "/containers/create" not in path or not body:
+        return request_line, headers, body
+
+      try:
+        payload = json.loads(body.decode("utf-8"))
+      except Exception:
+        return request_line, headers, body
+
+      host_config = payload.get("HostConfig") or {}
+      if is_kata_runtime(host_config.get("Runtime")):
+        changed = False
+        if STRIP_PRIVILEGED_FOR_KATA and host_config.get("Privileged"):
+          host_config["Privileged"] = False
+          changed = True
+        if NORMALIZE_CPU_SHARES_FOR_KATA and host_config.get("CpuShares", 0) == 0:
+          host_config["CpuShares"] = 2
+          changed = True
+        if changed:
+          payload["HostConfig"] = host_config
+          body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+
+      return request_line, headers, body
+
+
+    def serialize_request(request_line, headers, body):
+      filtered = [(name, value) for name, value in headers if name.lower() not in ("content-length", "connection")]
+      filtered.append(("Content-Length", str(len(body))))
+      filtered.append(("Connection", "close"))
+      head = request_line + "\r\n" + "".join(f"{name}: {value}\r\n" for name, value in filtered) + "\r\n"
+      return head.encode("iso-8859-1") + body
+
+
+    def pipe(a, b):
+      sockets = [a, b]
+      while sockets:
+        readable, _, _ = select.select(sockets, [], [])
+        for sock in readable:
+          other = b if sock is a else a
+          try:
+            data = sock.recv(65536)
+            if not data:
+              return
+            other.sendall(data)
+          except OSError:
+            return
+
+
+    def handle_client(client):
+      upstream = None
+      try:
+        initial = recv_until(client, b"\r\n\r\n")
+        if not initial:
+          return
+
+        header_bytes, _, rest = initial.partition(b"\r\n\r\n")
+        request_line, headers, content_length = parse_headers(header_bytes)
+        body = rest
+        while len(body) < content_length:
+          chunk = client.recv(content_length - len(body))
+          if not chunk:
+            break
+          body += chunk
+
+        request_line, headers, body = rewrite_request(request_line, headers, body)
+        upstream = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        upstream.connect(UPSTREAM_SOCKET)
+        upstream.sendall(serialize_request(request_line, headers, body))
+        pipe(client, upstream)
+      finally:
+        for sock in (client, upstream):
+          if sock:
+            try:
+              sock.close()
+            except OSError:
+              pass
+
+
+    def refresh_runner_healthcheck():
+      payload = json.dumps({
+        "appVersion": RUNNER_APP_VERSION,
+        "apiVersion": RUNNER_API_VERSION,
+      }).encode("utf-8")
+      while True:
+        try:
+          with open(RUNNER_TOKEN_FILE, "r", encoding="utf-8") as token_file:
+            token = token_file.read().strip()
+          if token:
+            request = urllib.request.Request(
+              f"{DAYTONA_API_URL}/runners/healthcheck",
+              data=payload,
+              headers={
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json",
+              },
+              method="POST",
+            )
+            with urllib.request.urlopen(request, timeout=10):
+              pass
+        except (OSError, urllib.error.URLError, urllib.error.HTTPError) as exc:
+          print(f"runner healthcheck refresh failed: {exc}", flush=True)
+        time.sleep(HEALTHCHECK_INTERVAL_SECONDS)
+
+
+    def main():
+      try:
+        os.unlink(LISTEN_SOCKET)
+      except FileNotFoundError:
+        pass
+      server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+      server.bind(LISTEN_SOCKET)
+      os.chmod(LISTEN_SOCKET, 0o666)
+      server.listen(128)
+      if REFRESH_RUNNER_HEALTHCHECK:
+        threading.Thread(target=refresh_runner_healthcheck, daemon=True).start()
+      while True:
+        client, _ = server.accept()
+        threading.Thread(target=handle_client, args=(client,), daemon=True).start()
+
+
+    if __name__ == "__main__":
+      main()
+{{- end }}

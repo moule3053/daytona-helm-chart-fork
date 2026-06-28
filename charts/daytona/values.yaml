@@ -561,6 +561,16 @@ services:
       listenPort: 5000
       targetHost: "registry.external.com"
       targetPort: 443
+    # Docker socket proxy used when running Daytona sandboxes with Kata.
+    # Daytona runner creates sandbox containers as privileged; Docker expands
+    # privileged containers to all host devices, which Kata cannot accept.
+    dockerSocketProxy:
+      enabled: true
+      image: "python:3.12-alpine"
+      stripPrivilegedForKata: true
+      normalizeCpuSharesForKata: true
+      refreshRunnerHealthcheck: true
+      healthcheckIntervalSeconds: 30
     # Docker installer sidecar configuration (optional)
     # Kata itself must already be installed on the runner node pool.
     dockerInstaller:

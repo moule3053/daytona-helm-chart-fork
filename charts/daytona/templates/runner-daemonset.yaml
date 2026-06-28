@@ -89,6 +89,40 @@ spec:
           securityContext:
             privileged: false
         {{- end }}
+        {{- if .Values.services.runner.dockerSocketProxy.enabled }}
+        - name: docker-socket-proxy
+          image: {{ .Values.services.runner.dockerSocketProxy.image }}
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            privileged: false
+          env:
+            - name: STRIP_PRIVILEGED_FOR_KATA
+              value: {{ .Values.services.runner.dockerSocketProxy.stripPrivilegedForKata | quote }}
+            - name: NORMALIZE_CPU_SHARES_FOR_KATA
+              value: {{ .Values.services.runner.dockerSocketProxy.normalizeCpuSharesForKata | quote }}
+            - name: REFRESH_RUNNER_HEALTHCHECK
+              value: {{ .Values.services.runner.dockerSocketProxy.refreshRunnerHealthcheck | quote }}
+            - name: HEALTHCHECK_INTERVAL_SECONDS
+              value: {{ .Values.services.runner.dockerSocketProxy.healthcheckIntervalSeconds | quote }}
+            - name: DAYTONA_API_URL
+              value: {{ .Values.services.runner.env.DAYTONA_API_URL | default "" | quote }}
+            - name: RUNNER_APP_VERSION
+              value: {{ .Values.services.runner.image.tag | default .Chart.AppVersion | quote }}
+            - name: RUNNER_API_VERSION
+              value: "2"
+          command: ["python", "/proxy/proxy.py"]
+          volumeMounts:
+            - name: docker-socket
+              mountPath: /var/run
+            - name: docker-host-socket
+              mountPath: /host/var/run/docker.sock
+            - name: docker-socket-proxy-config
+              mountPath: /proxy
+              readOnly: true
+            - name: host-token
+              mountPath: /host-token
+              readOnly: true
+        {{- end }}
         {{- if .Values.services.runner.dockerInstaller.enabled }}
         # Docker installer sidecar - installs Docker on the host node
         - name: docker-installer
@@ -485,6 +519,9 @@ spec:
             {{- if ne (.Values.services.runner.env.CONTAINER_RUNTIME | default "docker") "containerd" }}
             - name: docker-socket
               mountPath: /var/run/
+              {{- if .Values.services.runner.dockerSocketProxy.enabled }}
+              readOnly: true
+              {{- end }}
             {{- else }}
             - name: containerd-socket
               mountPath: /run/containerd/containerd.sock
@@ -527,9 +564,22 @@ spec:
             failureThreshold: 3
       volumes:
         - name: docker-socket
+          {{- if .Values.services.runner.dockerSocketProxy.enabled }}
+          emptyDir: {}
+          {{- else }}
           hostPath:
             path: /var/run/
             type: Directory
+          {{- end }}
+        {{- if .Values.services.runner.dockerSocketProxy.enabled }}
+        - name: docker-host-socket
+          hostPath:
+            path: /var/run/docker.sock
+            type: Socket
+        - name: docker-socket-proxy-config
+          configMap:
+            name: {{ include "daytona.fullname" . }}-runner-docker-socket-proxy
+        {{- end }}
         - name: containerd-socket
           hostPath:
             path: /run/containerd/containerd.sock
